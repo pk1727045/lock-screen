@@ -36,8 +36,10 @@ class LockSessionActivity : ComponentActivity() {
     private fun dial() {
         val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            vm.repo.grantDialerGrace()
-            startService(Intent(this, LockSessionService::class.java).setAction(LockSessionService.ACTION_GRACE))
+            if (vm.repo.remaining() > 0) {
+                vm.repo.grantDialerGrace()
+                startService(Intent(this, LockSessionService::class.java).setAction(LockSessionService.ACTION_GRACE))
+            }
             startActivity(dial)
         } catch (e: ActivityNotFoundException) { vm.report("No dialer is installed. The system emergency dialer remains available on the keyguard.") }
         catch (e: RuntimeException) { vm.report("Could not open the dialer. Use the system emergency call button.") }
