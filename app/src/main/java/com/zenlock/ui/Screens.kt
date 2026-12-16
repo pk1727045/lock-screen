@@ -192,11 +192,12 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
         }
     }
     val complete = !session.isActive || remaining <= 0
+    val failure = vm.repo.error()
     var newTask by remember { mutableStateOf("") }
-    Page(if (complete) "Space, reclaimed." else "Stay with this moment.", if (complete) "SESSION COMPLETE" else "FOCUS IN PROGRESS") {
+    Page(if (failure != null) "Session interrupted." else if (complete) "Space, reclaimed." else "Stay with this moment.", if (failure != null) "LOCK NOT ENFORCED" else if (complete) "SESSION COMPLETE" else "FOCUS IN PROGRESS") {
         CalmCard {
-            Text(if (complete) "Well done. Take a breath before moving on." else "Nothing you need to rush back to.", style = MaterialTheme.typography.titleMedium)
-            Text(if (complete) "Complete" else DurationMath.format(remaining), style = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Light, fontFeatureSettings = "tnum"), modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (complete) "Session complete" else "Time remaining: ${DurationMath.format(remaining)}" })
+            Text(failure ?: if (complete) "Well done. Take a breath before moving on." else "Nothing you need to rush back to.", style = MaterialTheme.typography.titleMedium)
+            Text(if (failure != null) "Stopped" else if (complete) "Complete" else DurationMath.format(remaining), style = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Light, fontFeatureSettings = "tnum"), modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (complete) "Session complete" else "Time remaining: ${DurationMath.format(remaining)}" })
             LinearProgressIndicator(progress = { if (session.totalMs <= 0) 1f else (1f - remaining.toFloat() / session.totalMs).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(2.dp))
             if (!complete) {
                 val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault())

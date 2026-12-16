@@ -17,7 +17,7 @@ actual = set(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", permiss
 assert actual and actual <= allowed, f'Unapproved permissions: {actual - allowed}'
 badging = subprocess.check_output([aapt, 'dump', 'badging', str(apk)], text=True)
 assert 'application-debuggable' not in badging, 'Debuggable release rejected'
-assert "sdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging
+assert re.search(r"(?:minSdkVersion|sdkVersion):'26'", badging) and "targetSdkVersion:'35'" in badging
 signature = subprocess.check_output([sys.argv[3], 'verify', '--verbose', '--print-certs', str(apk)], text=True)
 assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in signature
 assert 'Verified using v3 scheme (APK Signature Scheme v3): true' in signature
