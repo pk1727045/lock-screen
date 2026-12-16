@@ -6,8 +6,8 @@ libraries, accessibility service, overlays, or hidden power APIs.
 
 ## Install and use
 
-Download **ZenLock-v1.0.0-release-signed.apk** from the successful **Build signed
-release APK** Actions run on this branch. Compare its SHA-256 with the included
+[Download the verified signed release artifact ZIP](https://github.com/pk1727045/lock-screen/actions/runs/49701206376/artifacts/16954493161)
+and extract **ZenLock-v1.0.0-release-signed.apk**. [Green build and verification](https://github.com/pk1727045/lock-screen/actions/runs/49701206376). Compare its SHA-256 with the included
 `SHA256SUMS`. Allow installation from your file manager, install, and enable
 **Device Administrator** in onboarding or Home. Choose a duration and tap
 **Lock Device**. The screen is genuinely locked and blanked with
