@@ -85,7 +85,7 @@ class LocalStore(context: Context) {
     }
     fun tasks(): List<FocusTask> {
         val a = array("tasks")
-        return (0 until a.length()).mapNotNull { i -> try { val o = a.getJSONObject(i); FocusTask(o.getLong("id"), o.getString("text"), o.getBoolean("done")) } catch (e: org.json.JSONException) { null } }
+        return (0 until a.length()).mapNotNull { i -> try { val o = a.getJSONObject(i); FocusTask(o.getLong("id"), o.getString("text"), o.getBoolean("done")) } catch (e: org.json.JSONException) { p.edit().putString("dataError", "An invalid task was ignored; please recreate it.").apply(); null } }
     }
     fun saveTasks(items: List<FocusTask>) {
         val a = JSONArray(); items.forEach { a.put(JSONObject().put("v", 1).put("id", it.id).put("text", it.text).put("done", it.done)) }

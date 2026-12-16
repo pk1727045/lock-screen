@@ -7,3 +7,6 @@ local.properties
 dist/
 .idea/
 *.hprof
+
+__pycache__/
+*.pyc

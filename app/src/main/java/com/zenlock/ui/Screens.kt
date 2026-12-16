@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.*
 import androidx.lifecycle.repeatOnLifecycle
@@ -113,7 +114,7 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
     var duration by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(30 * 60000L) }
     var custom by remember { mutableStateOf(false) }
     val view = LocalView.current
-    Page("ZenLock", "Offline Focus Lock", action = { TextButton(onClick = settings) { Text("Settings") } }) {
+    Page("ZenLock", "Offline Focus Lock", action = { IconButton(onClick = settings) { Icon(androidx.compose.ui.res.painterResource(com.zenlock.R.drawable.ic_settings), contentDescription = "Settings") } }) {
         Text("Less noise.\nMore presence.", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
         if (!vm.controller.isAdminActive()) CalmCard {
             Text("A real lock needs your permission", style = MaterialTheme.typography.titleMedium)
