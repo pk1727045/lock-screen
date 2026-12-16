@@ -14,10 +14,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Install pinned Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 2>&1 | tee /tmp/sdk-output.txt
+        # Hosted Ubuntu runners include the Android command-line tools and license setup.
       - name: Import optional persistent signing key
         env:
           KEY_BASE64: ${{ secrets.ZENLOCK_KEYSTORE_BASE64 }}
@@ -39,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          trap 'python3 scripts/annotate_failure.py dist/verification-output.txt' ERR
           {
             set -x
             ./scripts/ensure_keystore.sh
@@ -52,6 +56,9 @@ jobs:
             python3 scripts/verify_apk.py ./dist/ZenLock-v1.0.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
             cat app/build/test-results/testDebugUnitTest/TEST-*.xml
           } 2>&1 | tee dist/verification-output.txt
+      - name: Expose setup diagnostics on failure
+        if: failure()
+        run: python3 scripts/annotate_failure.py /tmp/sdk-output.txt
       - name: Upload signed APK and verification evidence
         uses: actions/upload-artifact@v4
         with:
