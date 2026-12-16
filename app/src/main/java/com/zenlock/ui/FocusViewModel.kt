@@ -1,0 +1,46 @@
+package com.zenlock.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import com.zenlock.data.*
+import com.zenlock.domain.*
+import com.zenlock.platform.*
+
+class FocusViewModel(app: Application) : AndroidViewModel(app) {
+    val store = LocalStore(app)
+    val repo = LockSessionRepository.get(app)
+    val controller = AndroidDeviceLockController(app)
+    val alarms = ScheduleAlarmManager(app)
+    var theme by mutableStateOf(store.theme); private set
+    var clock by mutableStateOf(store.showClock); private set
+    var haptics by mutableStateOf(store.haptics); private set
+    var onboarded by mutableStateOf(store.onboarded); private set
+    var tasks by mutableStateOf(store.tasks()); private set
+    var schedules by mutableStateOf(store.schedules()); private set
+    var error by mutableStateOf<String?>(null); private set
+    var revision by mutableIntStateOf(0); private set
+    fun refresh() { revision++; error = repo.error() ?: store.dataError(); schedules = store.schedules() }
+    fun setTheme(v: String) { store.theme = v; theme = v }
+    fun setClock(v: Boolean) { store.showClock = v; clock = v }
+    fun setHaptics(v: Boolean) { store.haptics = v; haptics = v }
+    fun onboard() { store.onboarded = true; onboarded = true }
+    fun report(message: String) { error = message }
+    fun saveSchedule(s: FocusSchedule) = guarded {
+        val updated = schedules.filterNot { it.id == s.id } + s
+        store.saveSchedules(updated); schedules = updated; alarms.schedule(s)
+    }
+    fun deleteSchedule(s: FocusSchedule) = guarded { alarms.cancel(s); schedules = schedules.filterNot { it.id == s.id }; store.saveSchedules(schedules) }
+    fun saveTasks(items: List<FocusTask>) = guarded { store.saveTasks(items); tasks = items }
+    fun start(duration: Long): Boolean {
+        val success = SessionStarter.start(getApplication(), duration)
+        if (!success) refresh()
+        return success
+    }
+    fun deactivate() = guarded {
+        if (repo.remaining() > 0) { error = "Finish your session before deactivating Device Administrator."; return@guarded }
+        controller.deactivate(); refresh()
+    }
+    private fun guarded(block: () -> Unit) { try { block() } catch (e: RuntimeException) { error = e.message ?: "Could not save changes." } }
+}
