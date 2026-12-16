@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
   checks: write
 jobs:
   release:
@@ -63,25 +64,37 @@ jobs:
             set -x
             ./scripts/ensure_keystore.sh
             ./gradlew --console=plain testDebugUnitTest lintRelease verifyReleaseManifest assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk ./dist/ZenLock-v1.1.0-release-signed.apk
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ./dist/ZenLock-v1.1.0-release-signed.apk
-            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions ./dist/ZenLock-v1.1.0-release-signed.apk
-            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging ./dist/ZenLock-v1.1.0-release-signed.apk | head -n 30
-            stat --printf='APK size: %s bytes\n' ./dist/ZenLock-v1.1.0-release-signed.apk
-            sha256sum ./dist/ZenLock-v1.1.0-release-signed.apk | tee dist/SHA256SUMS
-            python3 scripts/verify_apk.py ./dist/ZenLock-v1.1.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            cp app/build/outputs/apk/release/app-release.apk ./dist/ZenLock-v1.0.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ./dist/ZenLock-v1.0.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions ./dist/ZenLock-v1.0.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging ./dist/ZenLock-v1.0.0-release-signed.apk | head -n 30
+            stat --printf='APK size: %s bytes\n' ./dist/ZenLock-v1.0.0-release-signed.apk
+            sha256sum ./dist/ZenLock-v1.0.0-release-signed.apk | tee dist/SHA256SUMS
+            python3 scripts/verify_apk.py ./dist/ZenLock-v1.0.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
             cat app/build/test-results/testDebugUnitTest/TEST-*.xml
           } 2>&1 | tee dist/verification-output.txt
       - name: Expose setup diagnostics on failure
         if: failure()
         run: |
           if [ ! -f dist/verification-output.txt ]; then python3 scripts/annotate_failure.py /tmp/sdk-output.txt; fi
+      - name: Package complete v1.0.0 source and all retained original APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/package_v1_bundle.py
+      - name: Upload complete source and APK ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZenLock-v1.0.0-complete-source-and-apks
+          path: |
+            dist/ZenLock-v1.0.0-complete-source-and-apks.zip
+            dist/BUNDLE-SHA256SUMS
+          if-no-files-found: error
       - name: Upload signed APK and verification evidence
         uses: actions/upload-artifact@v4
         with:
-          name: ZenLock-v1.1.0-release-signed
+          name: ZenLock-v1.0.0-release-signed
           path: |
-            dist/ZenLock-v1.1.0-release-signed.apk
+            dist/ZenLock-v1.0.0-release-signed.apk
             dist/SHA256SUMS
             dist/verification-output.txt
           if-no-files-found: error
@@ -117,4 +130,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/ZenLock-v1.1.0-release-signed.apk dist/SHA256SUMS dist/verification-output.txt --generate-notes --notes-file docs/RELEASE-v1.1.0.md
+        run: gh release create "$GITHUB_REF_NAME" dist/ZenLock-v1.0.0-complete-source-and-apks.zip --title "ZenLock v1.0.0 — restored source and APK bundle" --notes-file RESTORATION.md --latest
