@@ -9,6 +9,8 @@ import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class FocusTask(val id: Long, val text: String, val done: Boolean)
+
 /** All enforcement reads are synchronous, in-memory SharedPreferences reads. Single process only. */
 class LockSessionRepository private constructor(private val context: Context) {
     private val prefs = context.createDeviceProtectedStorageContext().getSharedPreferences("session_v1", Context.MODE_PRIVATE)
@@ -17,15 +19,12 @@ class LockSessionRepository private constructor(private val context: Context) {
     private val mutable = MutableStateFlow(read())
     val sessions = mutable.asStateFlow()
     val session: Session get() = mutable.value
-    private val mutableState = MutableStateFlow<LockState>(state())
-    val states = mutableState.asStateFlow()
     fun boot() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
     fun remaining() = session.remaining(SystemClock.elapsedRealtime())
     @Synchronized private fun save(s: Session) {
         check(prefs.edit().putBoolean("active", s.isActive).putLong("startWall", s.startWallClockMs).putLong("endWall", s.endWallClockMs)
             .putLong("remaining", s.remainingMsSnapshot).putLong("deadline", s.deadlineElapsedMs).putInt("boot", s.bootCount).putLong("total", s.totalMs).commit()) { "Could not persist session" }
         mutable.value = s
-        mutableState.value = state()
     }
     @Synchronized fun begin(duration: Long, scheduled: Boolean = false): Boolean {
         require(duration in 60000..DurationMath.MAX)
@@ -36,7 +35,6 @@ class LockSessionRepository private constructor(private val context: Context) {
         }
         val machine = LockStateMachine()
         check(machine.begin())
-        prefs.edit().putString("phase", "locking").remove("grace").remove("callBuffer").remove("callActive").commit()
         save(Session(true, wall, wall + duration, duration, now + duration, boot(), duration))
         machine.locked()
         prefs.edit().remove("error").commit()
@@ -48,36 +46,11 @@ class LockSessionRepository private constructor(private val context: Context) {
     }
     @Synchronized fun finish(error: String? = null) {
         save(session.copy(isActive = false, remainingMsSnapshot = 0))
-        prefs.edit().putString("error", error).remove("grace").remove("callBuffer").remove("callActive").commit()
-        mutableState.value = state()
+        prefs.edit().putString("error", error).remove("grace").commit()
     }
     fun error(): String? = prefs.getString("error", null)
-    fun state(): LockState = when {
-        remaining() <= 0 -> error()?.let { LockState.Error(it) } ?: if (session.totalMs > 0) LockState.Completed else LockState.Idle
-        prefs.getString("phase", "locked") == "locking" -> LockState.Locking
-        else -> LockState.Locked
-    }
-    fun markLocked() {
-        if (remaining() > 0) check(prefs.edit().putString("phase", "locked").commit())
-        mutableState.value = state()
-    }
-    @Synchronized fun callSafety(): CallSafety = if (prefs.getInt("graceBoot", -1) != boot()) CallSafety() else
-        CallSafety(prefs.getLong("grace", 0), prefs.getBoolean("callActive", false), prefs.getLong("callBuffer", 0))
-    @Synchronized private fun saveCallSafety(s: CallSafety) {
-        check(prefs.edit().putLong("grace", s.dialerGraceUntilElapsedMs).putBoolean("callActive", s.callWasActive)
-            .putLong("callBuffer", s.resumeAfterElapsedMs).putInt("graceBoot", boot()).commit())
-    }
-    @Synchronized fun activateDialerGrace(): Boolean {
-        if (state() != LockState.Locked || remaining() <= 0) return false
-        saveCallSafety(callSafety().activate(state(), remaining(), SystemClock.elapsedRealtime()))
-        return true
-    }
-    @Synchronized fun observeCallMode(mode: CallMode): CallSafety {
-        val current = callSafety()
-        val next = current.observe(mode, SystemClock.elapsedRealtime())
-        if (next != current) saveCallSafety(next)
-        return next
-    }
+    fun grantDialerGrace() { check(prefs.edit().putLong("grace", SystemClock.elapsedRealtime() + 30000).putInt("graceBoot", boot()).commit()) }
+    fun graceUntil() = if (prefs.getInt("graceBoot", -1) == boot()) prefs.getLong("grace", 0) else 0L
     companion object {
         @Volatile private var instance: LockSessionRepository? = null
         fun get(context: Context) = instance ?: synchronized(this) { instance ?: LockSessionRepository(context.applicationContext).also { instance = it } }
@@ -85,7 +58,7 @@ class LockSessionRepository private constructor(private val context: Context) {
 }
 
 /** Explicit JSON schema v1; no reflection or database startup on the enforcement path. */
-class LocalStore(private val context: Context) {
+class LocalStore(context: Context) {
     private val p = context.createDeviceProtectedStorageContext().getSharedPreferences("local_v1", Context.MODE_PRIVATE)
     var theme: String get() = p.getString("theme", "System")!!; set(v) { p.edit().putString("theme", v).apply() }
     var showClock: Boolean get() = p.getBoolean("clock", true); set(v) { p.edit().putBoolean("clock", v).apply() }
@@ -110,15 +83,12 @@ class LocalStore(private val context: Context) {
         items.forEach { s -> a.put(JSONObject().put("v", 1).put("id", s.id).put("hour", s.hour).put("minute", s.minute).put("duration", s.durationMs).put("days", JSONArray(s.days.sorted())).put("enabled", s.enabled)) }
         check(p.edit().putString("schedules", a.toString()).commit()) { "Could not save schedules" }
     }
-    fun tasks(): List<AfterTimerTask> = try { AfterTimerTaskJson.decode(p.getString("tasks", "[]")!!) }
-        catch (e: org.json.JSONException) { p.edit().putString("dataError", "Could not read tasks; original data is retained.").apply(); emptyList() }
-    @Synchronized fun mutateTasks(action: TaskAction): List<AfterTimerTask> {
-        // Re-read actual session state at mutation time: UI visibility is not an authorization check.
-        val updated = AfterTimerTaskRules.apply(LockSessionRepository.get(context).state(), tasks(), action)
-        saveTasks(updated)
-        return updated
+    fun tasks(): List<FocusTask> {
+        val a = array("tasks")
+        return (0 until a.length()).mapNotNull { i -> try { val o = a.getJSONObject(i); FocusTask(o.getLong("id"), o.getString("text"), o.getBoolean("done")) } catch (e: org.json.JSONException) { p.edit().putString("dataError", "An invalid task was ignored; please recreate it.").apply(); null } }
     }
-    private fun saveTasks(items: List<AfterTimerTask>) {
-        check(p.edit().putString("tasks", AfterTimerTaskJson.encode(items)).commit()) { "Could not save tasks" }
+    fun saveTasks(items: List<FocusTask>) {
+        val a = JSONArray(); items.forEach { a.put(JSONObject().put("v", 1).put("id", it.id).put("text", it.text).put("done", it.done)) }
+        check(p.edit().putString("tasks", a.toString()).commit()) { "Could not save tasks" }
     }
 }

@@ -14,10 +14,9 @@ class AndroidDeviceLockController(private val context: Context) : DeviceLockCont
     override fun isAdminActive() = manager.isAdminActive(component)
     override fun lock(): Boolean = try {
         if (!isAdminActive()) false
-        else if (com.zenlock.data.LockSessionRepository.get(context).let { repo ->
-                val mode = currentCallMode(context.getSystemService(android.media.AudioManager::class.java))
-                repo.observeCallMode(mode).paused(mode, android.os.SystemClock.elapsedRealtime())
-            }) true
+        else if (com.zenlock.data.LockSessionRepository.get(context).graceUntil() > android.os.SystemClock.elapsedRealtime()) true
+        else if (context.getSystemService(android.media.AudioManager::class.java).mode in setOf(
+                android.media.AudioManager.MODE_IN_CALL, android.media.AudioManager.MODE_IN_COMMUNICATION, android.media.AudioManager.MODE_RINGTONE)) true
         else { manager.lockNow(); true }
     } catch (e: SecurityException) { false }
     fun grantIntent() = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)

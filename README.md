@@ -1,4 +1,4 @@
-# ZenLock 1.1.0
+# ZenLock 1.0.0
 
 A small, offline Android focus lock. Kotlin 2.0.21, Material 3 Compose, Android
 26+, compile/target SDK 35, Java 17. No ads, accounts, analytics, paywalls, network
@@ -6,8 +6,8 @@ libraries, accessibility service, overlays, or hidden power APIs.
 
 ## Install and use
 
-[Download the signed release APK](https://github.com/pk1727045/lock-screen/releases/download/v1.1.0/ZenLock-v1.1.0-release-signed.apk)
-as **ZenLock-v1.1.0-release-signed.apk**. [Release and verification assets](https://github.com/pk1727045/lock-screen/releases/tag/v1.1.0). Compare its SHA-256 with the included
+[Download the verified signed release artifact ZIP](https://github.com/pk1727045/lock-screen/actions/runs/49701206376/artifacts/16954493161)
+and extract **ZenLock-v1.0.0-release-signed.apk**. [Green build and verification](https://github.com/pk1727045/lock-screen/actions/runs/49701206376). Compare its SHA-256 with the included
 `SHA256SUMS`. Allow installation from your file manager, install, and enable
 **Device Administrator** in onboarding or Home. Choose a duration and tap
 **Lock Device**. The screen is genuinely locked and blanked with
@@ -41,7 +41,7 @@ contacts, phone, SMS, camera, audio recording, location, storage, usage stats,
 advertising ID, overlay, or accessibility permissions. Calls use `ACTION_DIAL`
 without reading phone data or placing calls directly. `AudioManager.mode`
 suspends enforcement during ringtone/call/communication modes. The dialer has a
-bounded 45-second grace window. Communication audio from other apps can also
+bounded 30-second grace window. Communication audio from other apps can also
 suspend re-locking; this is intentionally conservative for call safety.
 
 Session data, preferences, schedules, and tasks use versioned device-protected
@@ -59,12 +59,12 @@ The pinned Gradle 8.9 wrapper is included (Windows: `gradlew.bat`).
 ./scripts/ensure_keystore.sh
 ./gradlew testDebugUnitTest lintRelease verifyReleaseManifest assembleRelease
 mkdir -p dist
-cp app/build/outputs/apk/release/app-release.apk dist/ZenLock-v1.1.0-release-signed.apk
-"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/ZenLock-v1.1.0-release-signed.apk
-"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions dist/ZenLock-v1.1.0-release-signed.apk
-"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/ZenLock-v1.1.0-release-signed.apk | head -n 30
-python3 scripts/verify_apk.py dist/ZenLock-v1.1.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-sha256sum dist/ZenLock-v1.1.0-release-signed.apk
+cp app/build/outputs/apk/release/app-release.apk dist/ZenLock-v1.0.0-release-signed.apk
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/ZenLock-v1.0.0-release-signed.apk
+"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions dist/ZenLock-v1.0.0-release-signed.apk
+"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/ZenLock-v1.0.0-release-signed.apk | head -n 30
+python3 scripts/verify_apk.py dist/ZenLock-v1.0.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+sha256sum dist/ZenLock-v1.0.0-release-signed.apk
 ```
 
 Release is non-debuggable, R8-minified/resource-shrunk and v1/v2/v3 signed.
@@ -147,7 +147,7 @@ wall-clock labels are recalculated without modifying the monotonic deadline.
   error. There is no unsafe background Activity-launch workaround.
 * Active call/ringtone detection is a permission-free audio-mode heuristic,
   not a telephony API. Android 12+ mode listeners resume enforcement when the
-  call ends (after a 5-second buffer); API 26–30 re-evaluate on screen/user-present events and grace
+  call ends; API 26–30 re-evaluate on screen/user-present events and grace
   expiry. OEM call implementations can differ. **Test call safety yourself.**
 * Across a reboot there is no trustworthy monotonic clock. Recovery uses
   `clamp(endWall - currentWall, 0, remainingSnapshot)`. Date tampering during
@@ -160,24 +160,3 @@ wall-clock labels are recalculated without modifying the monotonic deadline.
 
 See [TEST_REPORT.md](TEST_REPORT.md) for actual verification status and the
 required physical-device checklist.
-
-## New in v1.1.0
-
-**Call Anyone** opens a local keypad or the system Phone app (Contacts /
-Recents). Dialing always uses ACTION_DIAL; no automatic call and no contact
-access. Only an active Locked session can grant grace. The service commits
-and acknowledges a 45-second grace before requesting keyguard dismissal; the
-dialer launches only after successful credential dismissal if locked. Ringing,
-call and communication audio suspend enforcement for the full call. On Android
-12+, the mode listener resumes enforcement after a 5-second post-call buffer;
-without a call the grace expires after 45 seconds. Credentials are never bypassed.
-
-**After-Timer Tasks** are local bullet points. Add only while Locked, via Add
-or keyboard Done. While running there is no editing/checking/removal/clear.
-After completion tasks survive; Complete and Home allow check/remove/Clear All
-but no additions. The data layer rechecks session state on every mutation, not
-just UI visibility. The task JSON keys remain compatible with v1.0.0.
-
-The built-in keypad can be used above keyguard; opening Phone still may require
-your Android credential. `adjustResize`, scrollable Compose content and IME
-padding support typing tasks above keyguard without non-focusable window flags.
