@@ -147,7 +147,7 @@ wall-clock labels are recalculated without modifying the monotonic deadline.
   error. There is no unsafe background Activity-launch workaround.
 * Active call/ringtone detection is a permission-free audio-mode heuristic,
   not a telephony API. Android 12+ mode listeners resume enforcement when the
-  call ends; API 26–30 re-evaluate on screen/user-present events and grace
+  call ends (after a 5-second buffer); API 26–30 re-evaluate on screen/user-present events and grace
   expiry. OEM call implementations can differ. **Test call safety yourself.**
 * Across a reboot there is no trustworthy monotonic clock. Recovery uses
   `clamp(endWall - currentWall, 0, remainingSnapshot)`. Date tampering during

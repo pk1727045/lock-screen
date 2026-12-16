@@ -17,12 +17,15 @@ class LockSessionRepository private constructor(private val context: Context) {
     private val mutable = MutableStateFlow(read())
     val sessions = mutable.asStateFlow()
     val session: Session get() = mutable.value
+    private val mutableState = MutableStateFlow<LockState>(state())
+    val states = mutableState.asStateFlow()
     fun boot() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
     fun remaining() = session.remaining(SystemClock.elapsedRealtime())
     @Synchronized private fun save(s: Session) {
         check(prefs.edit().putBoolean("active", s.isActive).putLong("startWall", s.startWallClockMs).putLong("endWall", s.endWallClockMs)
             .putLong("remaining", s.remainingMsSnapshot).putLong("deadline", s.deadlineElapsedMs).putInt("boot", s.bootCount).putLong("total", s.totalMs).commit()) { "Could not persist session" }
         mutable.value = s
+        mutableState.value = state()
     }
     @Synchronized fun begin(duration: Long, scheduled: Boolean = false): Boolean {
         require(duration in 60000..DurationMath.MAX)
@@ -46,6 +49,7 @@ class LockSessionRepository private constructor(private val context: Context) {
     @Synchronized fun finish(error: String? = null) {
         save(session.copy(isActive = false, remainingMsSnapshot = 0))
         prefs.edit().putString("error", error).remove("grace").remove("callBuffer").remove("callActive").commit()
+        mutableState.value = state()
     }
     fun error(): String? = prefs.getString("error", null)
     fun state(): LockState = when {
@@ -53,7 +57,10 @@ class LockSessionRepository private constructor(private val context: Context) {
         prefs.getString("phase", "locked") == "locking" -> LockState.Locking
         else -> LockState.Locked
     }
-    fun markLocked() { if (remaining() > 0) check(prefs.edit().putString("phase", "locked").commit()) }
+    fun markLocked() {
+        if (remaining() > 0) check(prefs.edit().putString("phase", "locked").commit())
+        mutableState.value = state()
+    }
     @Synchronized fun callSafety(): CallSafety = if (prefs.getInt("graceBoot", -1) != boot()) CallSafety() else
         CallSafety(prefs.getLong("grace", 0), prefs.getBoolean("callActive", false), prefs.getLong("callBuffer", 0))
     @Synchronized private fun saveCallSafety(s: CallSafety) {

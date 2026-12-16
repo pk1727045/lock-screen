@@ -221,7 +221,10 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
 @Composable private fun AfterTimerTasksCard(vm: FocusViewModel, allowAdd: Boolean, compact: Boolean = false) {
     var input by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
-    val state = vm.repo.state()
+    val phase by vm.repo.states.collectAsStateWithLifecycle()
+    // The phase stream invalidates even when Compose skips unchanged parent arguments.
+    // The synchronous deadline check also handles zero before deferred alarm cleanup.
+    val state = if (vm.repo.remaining() <= 0) vm.repo.state() else phase
     val canAdd = allowAdd && AfterTimerTaskRules.canAdd(state)
     val canManage = AfterTimerTaskRules.canManage(state)
     LaunchedEffect(canAdd) { if (!canAdd) input = "" }
