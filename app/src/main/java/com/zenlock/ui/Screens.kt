@@ -15,6 +15,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -30,7 +32,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.*
 import androidx.lifecycle.repeatOnLifecycle
-import com.zenlock.data.FocusTask
 import com.zenlock.domain.*
 import com.zenlock.platform.*
 import kotlinx.coroutines.delay
@@ -46,7 +47,7 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
 }
 @Composable private fun Page(title: String, subtitle: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (back != null) TextButton(onClick = back, contentPadding = PaddingValues(0.dp)) { Text("‹  Back") }
@@ -154,6 +155,7 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
             Message(next?.next(Instant.now(), ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm", Locale.getDefault())) ?: "No schedules yet. Build a gentle routine.")
             TextButton(onClick = schedules) { Text("Manage schedules  →") }
         }
+        if (vm.tasks.isNotEmpty()) AfterTimerTasksCard(vm, allowAdd = false, compact = true)
         vm.error?.let { CalmCard { Text(it, color = MaterialTheme.colorScheme.error) } }
         Message("Offline by design. Your time stays yours.")
     }
@@ -181,7 +183,7 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
     }, confirmButton = { TextButton(onClick = { valid?.let(save) }, enabled = valid != null) { Text("Use duration") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
-@Composable fun LockScreen(vm: FocusViewModel, onCall: () -> Unit, onClose: () -> Unit) {
+@Composable fun LockScreen(vm: FocusViewModel, onCall: (String) -> Unit, onClose: () -> Unit) {
     val session by vm.repo.sessions.collectAsStateWithLifecycle()
     var remaining by remember { mutableLongStateOf(vm.repo.remaining()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -193,7 +195,7 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
     }
     val complete = !session.isActive || remaining <= 0
     val failure = vm.repo.error()
-    var newTask by remember { mutableStateOf("") }
+    var callSheet by remember { mutableStateOf(false) }
     Page(if (failure != null) "Session interrupted." else if (complete) "Space, reclaimed." else "Stay with this moment.", if (failure != null) "LOCK NOT ENFORCED" else if (complete) "SESSION COMPLETE" else "FOCUS IN PROGRESS") {
         CalmCard {
             Text(failure ?: if (complete) "Well done. Take a breath before moving on." else "Nothing you need to rush back to.", style = MaterialTheme.typography.titleMedium)
@@ -208,23 +210,68 @@ private val Dark = darkColorScheme(primary = Color(0xFFA8D4C3), onPrimary = Colo
         }
         if (complete) Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Close") }
         if (!SessionNotifications.allowed(LocalContext.current) && !complete) Message("Status notification is hidden. Locking still works.")
-        Text("Focus tasks", style = MaterialTheme.typography.titleLarge)
-        Message("Optional, local, and just for you.")
-        vm.tasks.forEach { task ->
-            CalmCard {
+        Button(onClick = { callSheet = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("Call Anyone", style = MaterialTheme.typography.titleLarge) }
+        Message("45 seconds to open the Phone app. Calls keep re-locking paused; it resumes 5 seconds after the call ends. Android may ask for your device credential.")
+        AfterTimerTasksCard(vm, allowAdd = !complete)
+        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    if (callSheet) CallAnyoneSheet({ callSheet = false }) { number -> callSheet = false; onCall(number) }
+}
+
+@Composable private fun AfterTimerTasksCard(vm: FocusViewModel, allowAdd: Boolean, compact: Boolean = false) {
+    var input by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    val state = vm.repo.state()
+    val canAdd = allowAdd && AfterTimerTaskRules.canAdd(state)
+    val canManage = AfterTimerTaskRules.canManage(state)
+    LaunchedEffect(canAdd) { if (!canAdd) input = "" }
+    fun add() { if (input.isNotBlank()) { vm.addTask(input); input = "" } }
+    CalmCard {
+        Text("After-Timer Tasks", style = MaterialTheme.typography.titleLarge)
+        Message(if (canAdd) "Jot it down for later. Add-only until your timer ends." else "Your intentions, saved for when you're ready.")
+        val shown = if (compact && !expanded) vm.tasks.take(3) else vm.tasks
+        if (vm.tasks.isEmpty()) Message("Nothing to remember yet.")
+        shown.forEach { task ->
+            Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(task.done, { checked -> vm.saveTasks(vm.tasks.map { if (it.id == task.id) it.copy(done = checked) else it }) }, modifier = Modifier.semantics { contentDescription = "Complete ${task.text}" })
-                    Text(task.text, modifier = Modifier.weight(1f))
+                    if (canManage) Checkbox(task.done, { vm.checkTask(task.id, it) }, modifier = Modifier.semantics { contentDescription = "Mark ${task.text} done" })
+                    Text("• ${task.text}", modifier = Modifier.weight(1f), textDecoration = if (task.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
                 }
-                TextButton(onClick = { vm.saveTasks(vm.tasks.filterNot { it.id == task.id }) }) { Text("Delete task") }
+                if (canManage) TextButton(onClick = { vm.removeTask(task.id) }) { Text("Remove") }
             }
         }
-        OutlinedTextField(newTask, { newTask = it.take(200) }, label = { Text("A small intention…") }, modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = { if (newTask.isNotBlank()) { vm.saveTasks(vm.tasks + FocusTask(System.nanoTime(), newTask.trim(), false)); newTask = "" } }, enabled = newTask.isNotBlank()) { Text("Add task") }
-        HorizontalDivider()
-        OutlinedButton(onClick = onCall, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Call · Open system dialer") }
-        Message("Calls come first. Opening the dialer pauses re-locking for 30 seconds; an active call keeps it paused. Emergency calling is also available from Android's keyguard.")
-        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (compact && vm.tasks.size > 3) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all ${vm.tasks.size} tasks") }
+        if (canAdd) {
+            OutlinedTextField(input, { input = it.take(200) }, label = { Text("Add a task to do after timer...") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }), modifier = Modifier.fillMaxWidth())
+            Button(onClick = { add() }, enabled = input.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Add") }
+        }
+        if (canManage && vm.tasks.isNotEmpty()) TextButton(onClick = vm::clearTasks) { Text("Clear All") }
+    }
+}
+
+@Composable private fun CallAnyoneSheet(dismiss: () -> Unit, dial: (String) -> Unit) {
+    var number by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Call Anyone", style = MaterialTheme.typography.headlineMedium)
+            Message("Dial a number directly — no unlock needed to type. Android may require your credential to open the Phone app. No call is placed automatically.")
+            OutlinedTextField(number, onValueChange = { number = it }, readOnly = true, label = { Text("Phone number") }, modifier = Modifier.fillMaxWidth())
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("*", "0", "#")).forEach { keys ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    keys.forEach { key -> OutlinedButton(onClick = { if (number.length < 40) number += key }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(key, fontSize = 22.sp) } }
+                }
+            }
+            Row {
+                TextButton(onClick = { if (number.isEmpty()) number = "+" }) { Text("+ prefix") }
+                TextButton(onClick = { number = number.dropLast(1) }, enabled = number.isNotEmpty()) { Text("Backspace") }
+                TextButton(onClick = { number = "" }, enabled = number.isNotEmpty()) { Text("Clear") }
+            }
+            Button(onClick = { dial(number) }, enabled = number.any(Char::isDigit), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Dial this number") }
+            HorizontalDivider()
+            OutlinedButton(onClick = { dial("") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Open Phone App (Contacts / Recents)") }
+            Message("Contacts and recents stay in your system Phone app. ZenLock never reads them. Android's emergency dialer remains available on the keyguard.")
+        }
     }
 }
 
@@ -314,7 +361,7 @@ private fun dayLabels(days: Set<Int>) = if (days.size == 7) "Every day" else day
         CalmCard {
             Text("Offline. Always.", style = MaterialTheme.typography.titleLarge)
             Message("100% offline, zero network permissions. No accounts, ads, tracking, analytics, or cloud backup. Schedules, preferences, and focus tasks are stored only on this device. Device-protected local storage supports reboot recovery; avoid sensitive task content.")
-            Message("ZenLock 1.0.0 · Made for moments that matter.")
+            Message("ZenLock 1.1.0 · Made for moments that matter.")
         }
         vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }

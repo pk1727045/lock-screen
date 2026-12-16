@@ -12,7 +12,7 @@
         <activity android:name=".ui.MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-        <activity android:name=".ui.LockSessionActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="false" />
+        <activity android:name=".ui.LockSessionActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="false" android:windowSoftInputMode="adjustResize" />
         <service android:name=".platform.LockSessionService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Enforces active digital detox lock timer and displays ongoing countdown notification" />
         </service>

@@ -21,7 +21,7 @@ class FocusViewModel(app: Application) : AndroidViewModel(app) {
     var schedules by mutableStateOf(store.schedules()); private set
     var error by mutableStateOf<String?>(null); private set
     var revision by mutableIntStateOf(0); private set
-    fun refresh() { revision++; error = repo.error() ?: store.dataError(); schedules = store.schedules() }
+    fun refresh() { revision++; error = repo.error() ?: store.dataError(); schedules = store.schedules(); tasks = store.tasks() }
     fun updateTheme(v: String) { store.theme = v; theme = v }
     fun updateClock(v: Boolean) { store.showClock = v; clock = v }
     fun updateHaptics(v: Boolean) { store.haptics = v; haptics = v }
@@ -32,7 +32,10 @@ class FocusViewModel(app: Application) : AndroidViewModel(app) {
         store.saveSchedules(updated); schedules = updated; alarms.schedule(s)
     }
     fun deleteSchedule(s: FocusSchedule) = guarded { alarms.cancel(s); schedules = schedules.filterNot { it.id == s.id }; store.saveSchedules(schedules) }
-    fun saveTasks(items: List<FocusTask>) = guarded { store.saveTasks(items); tasks = items }
+    fun addTask(text: String) = guarded { tasks = store.mutateTasks(TaskAction.Add(System.nanoTime(), text)) }
+    fun removeTask(id: Long) = guarded { tasks = store.mutateTasks(TaskAction.Remove(id)) }
+    fun checkTask(id: Long, done: Boolean) = guarded { tasks = store.mutateTasks(TaskAction.SetDone(id, done)) }
+    fun clearTasks() = guarded { tasks = store.mutateTasks(TaskAction.ClearAll) }
     fun start(duration: Long): Boolean {
         val success = SessionStarter.start(getApplication(), duration)
         if (!success) refresh()

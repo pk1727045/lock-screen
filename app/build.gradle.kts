@@ -11,7 +11,7 @@ fun key(name: String, env: String): String = System.getenv(env) ?: keys.getPrope
 android {
     namespace = "com.zenlock"
     compileSdk = 35
-    defaultConfig { applicationId = "com.zenlock"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0"; resourceConfigurations += listOf("en") }
+    defaultConfig { applicationId = "com.zenlock"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "1.1.0"; resourceConfigurations += listOf("en") }
     signingConfigs {
         create("release") {
             storeFile = file(key("storeFile", "ZENLOCK_STORE_FILE"))
@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.activity); implementation(libs.lifecycle.runtime); implementation(libs.lifecycle.viewmodel)
     implementation(libs.core); implementation(libs.coroutines)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
 }
 val allowedPermissions = setOf("android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.SCHEDULE_EXACT_ALARM", "android.permission.VIBRATE")
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
