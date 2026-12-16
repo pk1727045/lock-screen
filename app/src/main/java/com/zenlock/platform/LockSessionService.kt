@@ -49,10 +49,10 @@ class LockSessionService : Service() {
                 }
             }
             armDeadline()
-            if (intent?.action == ACTION_GRACE) {
-                handler.removeCallbacks(graceEnd)
-                handler.postDelayed(graceEnd, (repo.graceUntil() - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-            } else enforce()
+            handler.removeCallbacks(graceEnd)
+            val graceRemaining = repo.graceUntil() - SystemClock.elapsedRealtime()
+            if (graceRemaining > 0) handler.postDelayed(graceEnd, graceRemaining)
+            if (intent?.action != ACTION_GRACE) enforce()
             return START_STICKY
         } catch (e: RuntimeException) {
             finishSession("Could not enforce the session: ${e.javaClass.simpleName}. Please reopen ZenLock.")

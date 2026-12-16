@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  checks: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -73,7 +74,8 @@ jobs:
           } 2>&1 | tee dist/verification-output.txt
       - name: Expose setup diagnostics on failure
         if: failure()
-        run: python3 scripts/annotate_failure.py /tmp/sdk-output.txt
+        run: |
+          if [ ! -f dist/verification-output.txt ]; then python3 scripts/annotate_failure.py /tmp/sdk-output.txt; fi
       - name: Upload signed APK and verification evidence
         uses: actions/upload-artifact@v4
         with:
@@ -92,6 +94,25 @@ jobs:
             app/build/reports/
             app/build/test-results/
             dist/verification-output.txt
+      - name: Publish verification log in a GitHub check
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [ -f dist/verification-output.txt ]; then
+            python3 - <<'PYREPORT'
+          import json, os, pathlib
+          text = pathlib.Path('dist/verification-output.txt').read_text(errors='replace')
+          if len(text) > 60000:
+              text = 'Full unedited output is in the APK artifact. Tail follows:\n' + text[-59000:]
+          payload = {'name': 'Release verification evidence', 'head_sha': os.environ['GITHUB_SHA'],
+                     'status': 'completed', 'conclusion': 'neutral',
+                     'output': {'title': 'Unedited CI verification output', 'summary': 'Build and final APK command output; see the main job for pass/fail.', 'text': '```text\n' + text + '\n```'}}
+          pathlib.Path('/tmp/check.json').write_text(json.dumps(payload))
+          PYREPORT
+            gh api "repos/$GITHUB_REPOSITORY/check-runs" --method POST --input /tmp/check.json > /dev/null
+          fi
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
