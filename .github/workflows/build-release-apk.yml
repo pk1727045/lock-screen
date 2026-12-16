@@ -1,0 +1,120 @@
+name: Build signed release APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+  checks: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install pinned Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            set -x
+            export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            if ! command -v sdkmanager >/dev/null; then
+              if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+                curl --retry 3 -fL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/android-tools.zip
+                unzip -q /tmp/android-tools.zip -d /tmp/android-tools
+                mv /tmp/android-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+              fi
+              export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+            fi
+            echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+            echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          } 2>&1 | tee /tmp/sdk-output.txt
+      - name: Import optional persistent signing key
+        env:
+          KEY_BASE64: ${{ secrets.ZENLOCK_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ZENLOCK_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZENLOCK_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZENLOCK_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [ -n "$KEY_BASE64" ]; then
+            umask 077
+            printf '%s' "$KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/zenlock-release.jks"
+            echo "ZENLOCK_STORE_FILE=$RUNNER_TEMP/zenlock-release.jks" >> "$GITHUB_ENV"
+            echo "ZENLOCK_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ZENLOCK_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ZENLOCK_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          fi
+      - name: Build, test, lint, sign and verify release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          trap 'python3 scripts/annotate_failure.py dist/verification-output.txt' ERR
+          {
+            set -x
+            ./scripts/ensure_keystore.sh
+            ./gradlew --console=plain testDebugUnitTest lintRelease verifyReleaseManifest assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ./dist/ZenLock-v1.1.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ./dist/ZenLock-v1.1.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions ./dist/ZenLock-v1.1.0-release-signed.apk
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging ./dist/ZenLock-v1.1.0-release-signed.apk | head -n 30
+            stat --printf='APK size: %s bytes\n' ./dist/ZenLock-v1.1.0-release-signed.apk
+            sha256sum ./dist/ZenLock-v1.1.0-release-signed.apk | tee dist/SHA256SUMS
+            python3 scripts/verify_apk.py ./dist/ZenLock-v1.1.0-release-signed.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            cat app/build/test-results/testDebugUnitTest/TEST-*.xml
+          } 2>&1 | tee dist/verification-output.txt
+      - name: Expose setup diagnostics on failure
+        if: failure()
+        run: |
+          if [ ! -f dist/verification-output.txt ]; then python3 scripts/annotate_failure.py /tmp/sdk-output.txt; fi
+      - name: Upload signed APK and verification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZenLock-v1.1.0-release-signed
+          path: |
+            dist/ZenLock-v1.1.0-release-signed.apk
+            dist/SHA256SUMS
+            dist/verification-output.txt
+          if-no-files-found: error
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            dist/verification-output.txt
+      - name: Publish verification log in a GitHub check
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [ -f dist/verification-output.txt ]; then
+            python3 - <<'PYREPORT'
+          import json, os, pathlib
+          text = pathlib.Path('dist/verification-output.txt').read_text(errors='replace')
+          if len(text) > 60000:
+              text = 'Full unedited output is in the APK artifact. Tail follows:\n' + text[-59000:]
+          payload = {'name': 'Release verification evidence', 'head_sha': os.environ['GITHUB_SHA'],
+                     'status': 'completed', 'conclusion': 'neutral',
+                     'output': {'title': 'Unedited CI verification output', 'summary': 'Build and final APK command output; see the main job for pass/fail.', 'text': '```text\n' + text + '\n```'}}
+          pathlib.Path('/tmp/check.json').write_text(json.dumps(payload))
+          PYREPORT
+            gh api "repos/$GITHUB_REPOSITORY/check-runs" --method POST --input /tmp/check.json > /dev/null
+          fi
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/ZenLock-v1.1.0-release-signed.apk dist/SHA256SUMS dist/verification-output.txt --generate-notes --notes-file docs/RELEASE-v1.1.0.md

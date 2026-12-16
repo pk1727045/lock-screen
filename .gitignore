@@ -1,0 +1,12 @@
+*.jks
+*.keystore
+keystore.properties
+local.properties
+.gradle/
+**/build/
+dist/
+.idea/
+*.hprof
+
+__pycache__/
+*.pyc
