@@ -286,14 +286,14 @@ private fun dayLabels(days: Set<Int>) = if (days.size == 7) "Every day" else day
         CalmCard {
             Text("Appearance", style = MaterialTheme.typography.titleLarge)
             listOf("System", "Light", "Dark").forEach { mode ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { vm.setTheme(mode) }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { vm.updateTheme(mode) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(vm.theme == mode, onClick = null); Text(mode, Modifier.padding(start = 12.dp))
                 }
             }
         }
         CalmCard {
-            ToggleRow("Show current time on lock screen", vm.clock, vm::setClock)
-            ToggleRow("Subtle haptic feedback", vm.haptics, vm::setHaptics)
+            ToggleRow("Show current time on lock screen", vm.clock, vm::updateClock)
+            ToggleRow("Subtle haptic feedback", vm.haptics, vm::updateHaptics)
         }
         CalmCard {
             Text("System access", style = MaterialTheme.typography.titleLarge)

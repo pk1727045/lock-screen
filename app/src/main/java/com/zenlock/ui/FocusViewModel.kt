@@ -22,9 +22,9 @@ class FocusViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null); private set
     var revision by mutableIntStateOf(0); private set
     fun refresh() { revision++; error = repo.error() ?: store.dataError(); schedules = store.schedules() }
-    fun setTheme(v: String) { store.theme = v; theme = v }
-    fun setClock(v: Boolean) { store.showClock = v; clock = v }
-    fun setHaptics(v: Boolean) { store.haptics = v; haptics = v }
+    fun updateTheme(v: String) { store.theme = v; theme = v }
+    fun updateClock(v: Boolean) { store.showClock = v; clock = v }
+    fun updateHaptics(v: Boolean) { store.haptics = v; haptics = v }
     fun onboard() { store.onboarded = true; onboarded = true }
     fun report(message: String) { error = message }
     fun saveSchedule(s: FocusSchedule) = guarded {
